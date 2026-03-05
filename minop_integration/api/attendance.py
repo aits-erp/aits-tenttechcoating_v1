@@ -11,45 +11,68 @@ def say_hello():
 @frappe.whitelist(allow_guest=True)
 def transaction():
 
-    if frappe.request.data:
-        data = json.loads(frappe.request.data)
-    else:
-        data = frappe.form_dict
+    try:
 
-    trans = data.get("trans", [])
+        # read request body
+        if frappe.request.data:
+            data = json.loads(frappe.request.data)
+        else:
+            data = frappe.form_dict
 
-    for row in trans:
+        trans = data.get("trans", [])
 
-        punch_id = row.get("punchId")
-        time = row.get("txnDateTime")
-        mode = row.get("mode")
+        trans_status = []
 
-        employee = frappe.db.get_value(
-            "Employee",
-            {"attendance_device_id": punch_id},
-            "name"
-        )
+        for row in trans:
 
-        if employee:
+            txn_id = row.get("txnId")
+            punch_id = row.get("punchId")
+            time = row.get("txnDateTime")
+            mode = row.get("mode")
 
-            exists = frappe.db.exists(
-                "Employee Checkin",
-                {
-                    "employee": employee,
-                    "time": time
-                }
+            # find employee
+            employee = frappe.db.get_value(
+                "Employee",
+                {"attendance_device_id": punch_id},
+                "name"
             )
 
-            if not exists:
+            if employee:
 
-                doc = frappe.get_doc({
-                    "doctype": "Employee Checkin",
-                    "employee": employee,
-                    "time": time,
-                    "log_type": mode
-                })
+                exists = frappe.db.exists(
+                    "Employee Checkin",
+                    {
+                        "employee": employee,
+                        "time": time
+                    }
+                )
 
-                doc.insert(ignore_permissions=True)
+                if not exists:
 
-    frappe.response["status"] = 1
+                    doc = frappe.get_doc({
+                        "doctype": "Employee Checkin",
+                        "employee": employee,
+                        "time": time,
+                        "log_type": mode
+                    })
+
+                    doc.insert(ignore_permissions=True)
+
+            # build response for each transaction
+            trans_status.append({
+                "txnId": txn_id,
+                "status": 1
+            })
+
+        frappe.response["transStatus"] = trans_status
+
+    except Exception:
+
+        frappe.log_error(
+            frappe.get_traceback(),
+            "Minop Transaction Error"
+        )
+
+        frappe.response["transStatus"] = []
+
     return
